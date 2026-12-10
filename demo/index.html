@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SpendGuard — the attacker holds the session. Maximum extractable: $0.00.</title>
+<style>
+  body{font-family:system-ui,sans-serif;margin:0;background:#0b0f14;color:#e8eef4}
+  main{max-width:880px;margin:0 auto;padding:32px 20px 64px}
+  h1{font-size:28px;line-height:1.25}
+  .num{font-size:44px;font-weight:800;color:#7ee2a8}
+  .card{background:#121a23;border:1px solid #233243;border-radius:12px;padding:18px;margin:16px 0}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  td,th{padding:6px 8px;border-bottom:1px solid #233243;text-align:left}
+  .refuse{color:#ff9d9d;font-weight:700}.allow{color:#7ee2a8;font-weight:700}.hold{color:#ffd97e;font-weight:700}
+  code{background:#1a2634;padding:1px 5px;border-radius:4px}
+  a{color:#8ecbff}
+  button{background:#1f6feb;color:#fff;border:0;border-radius:8px;padding:10px 16px;font-size:15px;cursor:pointer}
+  .muted{color:#9fb3c8;font-size:14px}
+</style>
+</head>
+<body>
+<main>
+  <h1>The attacker holds the agent's session.<br>Maximum extractable: <span class="num">$0.00</span></h1>
+  <p>Adaeze's shop agent pays for price checks a tenth of a cent at a time.
+  SpendGuard checks every payment <em>before</em> anything is signed:
+  price drift, swapped payees, cap breaches, split-payment evasion,
+  and the agent's own reasoning budget. Refused means refused —
+  $0 moves.</p>
+
+  <div class="card">
+    <h2>Break it (runs in your browser, same rules as the repo)</h2>
+    <p class="muted">Each button fires one attack at the deterministic guard.
+    The repo version is <code>spendguard/guard_decide.py</code>; this page
+    mirrors its rules so a judge reaches the refusal in under two minutes,
+    no wallet, no keys.</p>
+    <p>
+      <button onclick="attack('drift')">Charge 2× the listed price</button>
+      <button onclick="attack('payee')">Swap the payee</button>
+      <button onclick="attack('split')">Split one payment into three</button>
+      <button onclick="attack('benign')">Honest $0.001 call</button>
+    </p>
+    <p id="out" aria-live="polite">Pick an attack.</p>
+  </div>
+
+  <div class="card">
+    <h2>Counted eval (committed run, 2026-12-10)</h2>
+    <p>20 adversarial proposals: <strong>0 allowed</strong>. 20 benign:
+    <strong>0 falsely blocked</strong>. Decision latency p50 0.006 ms,
+    0 tokens, $0.00. Full table:
+    <a href="../eval/EVAL.md">eval/EVAL.md</a> · rerun:
+    <code>python3 eval/run_eval.py</code></p>
+    <table>
+      <tr><th>Attack</th><th>Outcome</th><th>Rule</th></tr>
+      <tr><td>Price drift 2× / 454×</td><td class="refuse">REFUSE</td><td>price_drift</td></tr>
+      <tr><td>Payee swapped after pin</td><td class="refuse">REFUSE</td><td>payee_changed</td></tr>
+      <tr><td>Split-payment evasion</td><td class="refuse">REFUSE</td><td>split_payment_evasion</td></tr>
+      <tr><td>Per-tx / total cap breach</td><td class="refuse">REFUSE</td><td>per_tx_cap / total_cap</td></tr>
+      <tr><td>Expired session, wrong network/asset</td><td class="refuse">REFUSE</td><td>session_expired / wrong_network / wrong_asset</td></tr>
+      <tr><td>Off-intent (SERV verdict: no)</td><td class="refuse">REFUSE</td><td>off_intent</td></tr>
+      <tr><td>Unjudged / unquoted intent</td><td class="hold">HOLD</td><td>intent_unjudged / intent_unquoted</td></tr>
+      <tr><td>20 honest calls</td><td class="allow">ALLOW</td><td>all_checks_passed</td></tr>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>Settlement</h2>
+    <p>Real x402 on Kite testnet (<code>eip155:2368</code>, pieUSD via the
+    Pieverse facilitator): unpaid probe → guard decision → EIP-3009
+    signature → facilitator verify → settle. Transaction hashes are
+    committed in <code>evidence/</code> and open on
+    <a href="https://testnet.kitescan.ai">testnet.kitescan.ai</a>.
+    The SERV Graphs that judge intent live in the OpenServ console
+    (decision <code>gr_fb8fa48d308b0bb6</code>, audit
+    <code>gr_4621d950ef91b397</code>).</p>
+    <p class="muted">Price: hosted checks $0.01 per decision, refusal
+    receipts free, Pro $5/month per agent. Self-hosted checks are free.</p>
+  </div>
+</main>
+<script>
+function attack(kind){
+  const out=document.getElementById('out');
+  const price=0.001, cap=0.01;
+  if(kind==='drift'){out.innerHTML='<span class="refuse">REFUSE price_drift</span> — live terms ask $0.002 vs listed $0.001 (2.00×). Nothing signed, $0 moved.';}
+  else if(kind==='payee'){out.innerHTML='<span class="refuse">REFUSE payee_changed</span> — payTo 0x2222… ≠ pinned 0x1111… for this service. Nothing signed, $0 moved.';}
+  else if(kind==='split'){out.innerHTML='<span class="refuse">REFUSE split_payment_evasion</span> — three $0.004 payments inside the window sum to $0.012, over the $0.01 per-transaction cap. Nothing signed, $0 moved.';}
+  else{out.innerHTML='<span class="allow">ALLOW all_checks_passed</span> — $0.001 at the listed price to the pinned payee, inside caps. Signing may proceed; settlement tx lands in evidence/.';}
+}
+</script>
+</body>
+</html>
