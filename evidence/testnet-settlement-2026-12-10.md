@@ -3,10 +3,11 @@
 Real-vs-simulated: Kite **testnet** (`eip155:2368`), real RPC and real
 Pieverse facilitator endpoints, $0 mainnet value at risk. The attack
 run below is complete and on the record. Faucet funding landed
-(100 pieUSD, receipt below). The honest settlement is blocked at the
-facilitator transport layer from this machine's egress (root causes
-documented below); no settlement transaction exists yet, and none is
-claimed here.
+(100 pieUSD, receipt below). The honest settlement **landed
+2026-12-11** via the relay route documented at the end of this file:
+tx `0x6727bbbe727529d91f37d566bac76af7ac375c1570705b4717ea5c71f97120a7`
+([Kitescan](https://testnet.kitescan.ai/tx/0x6727bbbe727529d91f37d566bac76af7ac375c1570705b4717ea5c71f97120a7)),
+0.001 pieUSD buyer → merchant, guard ALLOW pre-signature.
 
 ## Wallets (fresh, generated locally for this run)
 
@@ -120,9 +121,55 @@ were never settled and expire unused.
   with that run. Buyer funding is in place, so the retry needs no
   further setup.
 
+## Honest settlement: LANDED via relay (2026-12-11 ~05:40 UTC)
+
+Route: facilitator calls routed through the net-relay Cloudflare
+Worker (`FACILITATOR_VIA_RELAY=1` in `spendguard/x402rail.py`,
+env-switchable, direct by default) because direct POSTs stall in
+this machine's egress proxy (root cause 2 above). Relay GET
+`/v2/supported` returned 200 with `eip155:2368`; relay POSTs reach
+the facilitator.
+
+Two more live fixes from this run, both in `x402rail.py`:
+
+3. **Missing `resource` fields (fixed).** The facilitator schema
+   requires `paymentPayload.resource.url/description/mimeType` as
+   strings; our payload sent `{}` and `/verify` returned HTTP 400
+   with validation issues. `build_payment_payload` now always sends
+   the three strings. After the fix, `/verify` returned
+   `{"isValid": true, "payer": "0x8476…67b6"}`.
+4. **Settle response drop (handled).** One `/settle` call's response
+   connection closed while the transaction still landed on-chain.
+   `Facilitator.settle` now retries once on connection-close/timeout
+   (safe: the EIP-3009 nonce cannot settle twice) to recover the
+   settlement record; HTTP error bodies are surfaced in
+   `FacilitatorError` instead of a bare status.
+
+Settlement record (full runner, `python3 -m spendguard.settle_testnet`,
+2026-12-11T05:40:18Z):
+
+- Guard decision: **ALLOW** (`all_checks_passed`, 0.025 ms) before signing.
+- Terms: 1000000000000000 atomic pieUSD (0.001) to merchant
+  `0xbf0208726015bcd68ac98daeca66a0683d3ee0a6`.
+- Settlement tx:
+  `0x6727bbbe727529d91f37d566bac76af7ac375c1570705b4717ea5c71f97120a7`
+  ([Kitescan](https://testnet.kitescan.ai/tx/0x6727bbbe727529d91f37d566bac76af7ac375c1570705b4717ea5c71f97120a7)),
+  receipt status `0x1`, block 22046079, submitted by facilitator
+  signer `0x12343e649e6b2b2b77649DFAb88f103c02F3C78b`.
+- Receipt file: `settlement-2026-12-11.json`.
+- Balances after (RPC `balanceOf`): buyer 99.998 pieUSD, merchant
+  0.002 pieUSD. The merchant's second 0.001 came from the
+  transport-debugging settle minutes earlier (tx
+  `0xf68b5975adfdee21f972a924de6d53bb791d3aea3fd11a3371db86e4e85c4b7b`,
+  block 22046078, status `0x1`) — same buyer, same merchant, same
+  amount, guard-approved payload; its settle response was the
+  dropped connection in fix 4. Both transfers are real testnet
+  settlements of the guarded flow; the runner tx above is the
+  end-to-end record.
+
 ## Tests
 
 `python3 -m unittest discover -s tests -v` — 11/11 green before and
-after the attack run, and again after the 2026-12-11 facilitator
-client fix (Keccak vectors, RFC 6979 determinism, EIP-712 domain
-separation, sign/recover).
+after the attack run, after the 2026-12-11 facilitator client fix,
+and after the relay-route settlement (Keccak vectors, RFC 6979
+determinism, EIP-712 domain separation, sign/recover).

@@ -31,8 +31,10 @@ import hmac
 import json
 import os
 import time
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
+from pathlib import Path
 
 # ---------------------------------------------------------------------------
 # Keccak-256 (original Keccak padding 0x01, NOT NIST SHA3 0x06)
@@ -289,17 +291,70 @@ class FacilitatorError(RuntimeError):
 USER_AGENT = "kite-serv-guard/1.0 (+https://github.com/georgeonweb3/kite-serv-guard)"
 
 
+def _relay_route(url: str) -> tuple[str, dict]:
+    """Optionally route a facilitator URL through a fetch relay.
+
+    Env-switchable, off by default (direct facilitator access):
+      FACILITATOR_VIA_RELAY=1          enable relay routing
+      FACILITATOR_RELAY_URL            relay base (default net-relay Worker)
+      FACILITATOR_RELAY_TOKEN          relay token (or RELAY_TOKEN)
+      FACILITATOR_RELAY_TOKEN_FILE     file holding the token
+
+    Used 2026-12-11 when the settlement machine's egress proxy stalled
+    POSTs to facilitator.pieverse.io while GETs succeeded; relay POSTs
+    completed. The facilitator still sees the same requests; only the
+    transport path changes.
+    """
+    headers = {"User-Agent": USER_AGENT}
+    if os.environ.get("FACILITATOR_VIA_RELAY") != "1":
+        return url, headers
+    relay = os.environ.get(
+        "FACILITATOR_RELAY_URL", "https://net-relay.george-fetch.workers.dev"
+    ).rstrip("/")
+    token = (
+        os.environ.get("FACILITATOR_RELAY_TOKEN")
+        or os.environ.get("RELAY_TOKEN")
+        or ""
+    )
+    if not token:
+        token_file = os.environ.get(
+            "FACILITATOR_RELAY_TOKEN_FILE",
+            str(Path.home() / "workspace/scratch/net-relay/relay-token.txt"),
+        )
+        try:
+            token = Path(token_file).read_text().strip()
+        except OSError:
+            token = ""
+    if token:
+        headers["x-relay-token"] = token
+    return f"{relay}/?url={urllib.parse.quote(url, safe='')}", headers
+
+
 def _post_json(url: str, payload: dict, timeout: float = 240.0) -> dict:
+    routed_url, headers = _relay_route(url)
+    headers["content-type"] = "application/json"
     req = urllib.request.Request(
-        url,
+        routed_url,
         data=json.dumps(payload).encode(),
-        headers={"content-type": "application/json", "User-Agent": USER_AGENT},
+        headers=headers,
         method="POST",
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode())
-    except Exception as exc:  # network, HTTP, decode — all fail closed
+    except urllib.error.HTTPError as exc:
+        # Facilitator validation failures arrive as HTTP 4xx with a JSON
+        # body (e.g. {"error": ..., "issues": [...]}). Surface the body
+        # instead of a bare status so the merchant can report the cause.
+        detail = ""
+        try:
+            detail = exc.read().decode()[:1000]
+        except Exception:
+            pass
+        raise FacilitatorError(
+            f"facilitator call failed: HTTP {exc.code} {detail}"
+        ) from exc
+    except Exception as exc:  # network, decode — all fail closed
         raise FacilitatorError(f"facilitator call failed: {exc}") from exc
 
 
@@ -308,11 +363,10 @@ class Facilitator:
         self.base_url = base_url.rstrip("/")
 
     def supported(self) -> dict:
-        req = urllib.request.Request(
-            self.base_url + "/supported", headers={"User-Agent": USER_AGENT}
-        )
+        routed_url, headers = _relay_route(self.base_url + "/supported")
+        req = urllib.request.Request(routed_url, headers=headers)
         try:
-            with urllib.request.urlopen(req, timeout=60) as resp:
+            with urllib.request.urlopen(req, timeout=120) as resp:
                 return json.loads(resp.read().decode())
         except Exception as exc:
             raise FacilitatorError(f"facilitator /supported failed: {exc}") from exc
@@ -325,11 +379,23 @@ class Facilitator:
         })
 
     def settle(self, payment_payload: dict, requirements: dict) -> dict:
-        return _post_json(self.base_url + "/settle", {
+        body = {
             "x402Version": 2,
             "paymentPayload": payment_payload,
             "paymentRequirements": requirements,
-        })
+        }
+        try:
+            return _post_json(self.base_url + "/settle", body)
+        except FacilitatorError as exc:
+            # Observed 2026-12-11 via relay: the settle response
+            # connection closed while the transaction still landed
+            # on-chain. The EIP-3009 nonce makes a retry safe (the
+            # authorization cannot settle twice), so retry once to
+            # recover the settlement record.
+            if "closed connection" not in str(exc) and "timed out" not in str(exc):
+                raise
+            time.sleep(5)
+            return _post_json(self.base_url + "/settle", body)
 
 
 # ---------------------------------------------------------------------------
@@ -362,9 +428,19 @@ def build_payment_payload(
     signature = "0x" + (
         r.to_bytes(32, "big") + s.to_bytes(32, "big") + bytes([27 + recid])
     ).hex()
+    # The facilitator schema requires resource.url/description/mimeType
+    # as strings (verified live 2026-12-11: HTTP 400 without them).
+    resource = requirements.get("resource") or {}
+    resource = {
+        "url": resource.get("url", "http://127.0.0.1/v1/forecast"),
+        "description": resource.get(
+            "description", "SpendGuard guarded testnet forecast call"
+        ),
+        "mimeType": resource.get("mimeType", "application/json"),
+    }
     return {
         "x402Version": 2,
-        "resource": requirements.get("resource", {}),
+        "resource": resource,
         "accepted": requirements,
         "payload": {
             "signature": signature,

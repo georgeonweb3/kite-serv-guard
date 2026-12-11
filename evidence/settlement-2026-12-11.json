@@ -1,0 +1,32 @@
+{
+  "date": "2026-12-11T05:40:18.494681+00:00",
+  "buyer": "0x8476193e861d1c10b9fbe7f79bb36e6fbcad67b6",
+  "attack": null,
+  "decision": {
+    "outcome": "ALLOW",
+    "rule": "all_checks_passed",
+    "detail": "deterministic checks passed; signing may proceed",
+    "endpoint": "http://127.0.0.1:43957/v1/forecast",
+    "service_id": "local-forecast",
+    "amount_atomic": "1000000000000000",
+    "pay_to": "0xbf0208726015bcd68ac98daeca66a0683d3ee0a6",
+    "network": "eip155:2368",
+    "session_id": "testnet-live",
+    "latency_ms": 0.025
+  },
+  "settlement": {
+    "success": true,
+    "transaction": "0x6727bbbe727529d91f37d566bac76af7ac375c1570705b4717ea5c71f97120a7",
+    "network": "eip155:2368",
+    "payer": "0x8476193e861d1c10b9fbe7f79bb36e6fbcad67b6"
+  },
+  "response": {
+    "forecast": "Lagos 31C, clear",
+    "settlement": {
+      "success": true,
+      "transaction": "0x6727bbbe727529d91f37d566bac76af7ac375c1570705b4717ea5c71f97120a7",
+      "network": "eip155:2368",
+      "payer": "0x8476193e861d1c10b9fbe7f79bb36e6fbcad67b6"
+    }
+  }
+}
