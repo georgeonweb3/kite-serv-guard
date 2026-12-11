@@ -166,7 +166,7 @@ def main() -> int:
         privkey=privkey, requirements=req, network=KITE_TESTNET)
     request = urllib.request.Request(
         url, headers={"PAYMENT-SIGNATURE": encode_header(payload)})
-    with urllib.request.urlopen(request, timeout=60) as resp:
+    with urllib.request.urlopen(request, timeout=600) as resp:
         body = json.loads(resp.read().decode())
         settlement = decode_header(resp.headers["PAYMENT-RESPONSE"])
     tx = settlement.get("transaction") or settlement.get("txHash")

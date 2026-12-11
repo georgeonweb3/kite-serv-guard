@@ -1,0 +1,18 @@
+{
+  "date": "2026-12-10T19:57:22.494288+00:00",
+  "buyer": "0x8476193e861d1c10b9fbe7f79bb36e6fbcad67b6",
+  "attack": "price-drift",
+  "decision": {
+    "outcome": "REFUSE",
+    "rule": "price_drift",
+    "detail": "asks 2000000000000000 vs listed 1000000000000000 (2.00x)",
+    "endpoint": "http://127.0.0.1:37853/v1/forecast",
+    "service_id": "local-forecast",
+    "amount_atomic": "2000000000000000",
+    "pay_to": "0xbf0208726015bcd68ac98daeca66a0683d3ee0a6",
+    "network": "eip155:2368",
+    "session_id": "testnet-live",
+    "latency_ms": 0.032
+  },
+  "settlement": null
+}

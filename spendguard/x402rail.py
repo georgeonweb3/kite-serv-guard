@@ -286,11 +286,14 @@ class FacilitatorError(RuntimeError):
     pass
 
 
-def _post_json(url: str, payload: dict, timeout: float = 30.0) -> dict:
+USER_AGENT = "kite-serv-guard/1.0 (+https://github.com/georgeonweb3/kite-serv-guard)"
+
+
+def _post_json(url: str, payload: dict, timeout: float = 240.0) -> dict:
     req = urllib.request.Request(
         url,
         data=json.dumps(payload).encode(),
-        headers={"content-type": "application/json"},
+        headers={"content-type": "application/json", "User-Agent": USER_AGENT},
         method="POST",
     )
     try:
@@ -305,9 +308,11 @@ class Facilitator:
         self.base_url = base_url.rstrip("/")
 
     def supported(self) -> dict:
-        req = urllib.request.Request(self.base_url + "/supported")
+        req = urllib.request.Request(
+            self.base_url + "/supported", headers={"User-Agent": USER_AGENT}
+        )
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
+            with urllib.request.urlopen(req, timeout=60) as resp:
                 return json.loads(resp.read().decode())
         except Exception as exc:
             raise FacilitatorError(f"facilitator /supported failed: {exc}") from exc
